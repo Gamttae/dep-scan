@@ -15,6 +15,7 @@ auto-detection of which one a file is:
 All validation is offline and never touches the network.
 """
 
+import calendar
 import json
 import re
 from importlib import resources
@@ -32,7 +33,8 @@ FORMAT_CYCLONEDX = "cyclonedx"
 # missing its timezone would pass. We register our own RFC 3339 check (lenient
 # on the case of ``T``/``Z`` per RFC 3339, unlike the stricter CSAF §2.3 rule).
 _RFC3339_LENIENT = re.compile(
-    r"^\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(\.\d+)?([Zz]|[+-]\d{2}:\d{2})$"
+    r"(\d{4})-(\d{2})-(\d{2})[Tt](\d{2}):(\d{2}):(\d{2})(?:\.\d+)?"
+    r"(?:[Zz]|[+-](\d{2}):(\d{2}))"
 )
 CYCLONEDX_FORMAT_CHECKER = FormatChecker()
 
@@ -41,7 +43,19 @@ CYCLONEDX_FORMAT_CHECKER = FormatChecker()
 def _check_cdx_date_time(value: Any) -> bool:
     if not isinstance(value, str):
         return True
-    return bool(_RFC3339_LENIENT.match(value))
+    match = _RFC3339_LENIENT.fullmatch(value)
+    if not match:
+        return False
+    year, month, day, hour, minute, second = (int(g) for g in match.groups()[:6])
+    if not 1 <= month <= 12 or not 1 <= day <= calendar.monthrange(year, month)[1]:
+        return False
+    # RFC 3339 allows a leap second, so the second may be 60.
+    if hour > 23 or minute > 59 or second > 60:
+        return False
+    offset_hour, offset_minute = match.group(7), match.group(8)
+    if offset_hour is not None and (int(offset_hour) > 23 or int(offset_minute) > 59):
+        return False
+    return True
 
 
 _CYCLONEDX_SCHEMAS = {
